@@ -207,6 +207,111 @@ export function installHooks({ cwd = process.cwd(), mode = "observe", binCommand
   });
   installed.push(cursorHooks);
 
+  // 2c. Codex CLI Stop + PreToolUse hooks (.codex/hooks.json)
+  const codexHooks = path.join(absCwd, ".codex", "hooks.json");
+  upsertJsonFile(codexHooks, (cfg) => {
+    const next = { ...cfg };
+    next.hooks = { ...(cfg.hooks || {}) };
+    const existingStop = Array.isArray(next.hooks.Stop) ? next.hooks.Stop : [];
+    const filteredStop = existingStop.filter((entry) => !JSON.stringify(entry).includes("unrig"));
+    filteredStop.push({
+      matcher: ".*",
+      hooks: [{ type: "command", command: `${resolvedBin} guard --mode ${mode} --format codex`, timeout: 30 }],
+    });
+    next.hooks.Stop = filteredStop;
+
+    const existingPre = Array.isArray(next.hooks.PreToolUse) ? next.hooks.PreToolUse : [];
+    const filteredPre = existingPre.filter((entry) => !JSON.stringify(entry).includes("unrig"));
+    filteredPre.push({
+      matcher: "Bash|shell|shell_command|exec_command|apply_patch|Edit|Write",
+      hooks: [{ type: "command", command: `${resolvedBin} guard --pre-tool --mode ${mode} --format codex`, timeout: 15 }],
+    });
+    next.hooks.PreToolUse = filteredPre;
+    return next;
+  });
+  installed.push(codexHooks);
+  warnings.push("Codex CLI: run `/hooks` inside Codex to review and trust .codex/hooks.json.");
+
+  // 2d. Gemini CLI BeforeTool + AfterAgent hooks (.gemini/settings.json)
+  const geminiSettings = path.join(absCwd, ".gemini", "settings.json");
+  upsertJsonFile(geminiSettings, (cfg) => {
+    const next = { ...cfg };
+    next.hooks = { ...(cfg.hooks || {}) };
+    const existingBefore = Array.isArray(next.hooks.BeforeTool) ? next.hooks.BeforeTool : [];
+    const filteredBefore = existingBefore.filter((entry) => !JSON.stringify(entry).includes("unrig"));
+    filteredBefore.push({
+      matcher: "run_shell_command|write_file|replace|read_file",
+      hooks: [{ name: "unrig-pretool", type: "command", command: `${resolvedBin} guard --pre-tool --mode ${mode} --format gemini`, timeout: 15000 }],
+    });
+    next.hooks.BeforeTool = filteredBefore;
+
+    const existingAfter = Array.isArray(next.hooks.AfterAgent) ? next.hooks.AfterAgent : [];
+    const filteredAfter = existingAfter.filter((entry) => !JSON.stringify(entry).includes("unrig"));
+    filteredAfter.push({
+      matcher: "*",
+      hooks: [{ name: "unrig-stop", type: "command", command: `${resolvedBin} guard --mode ${mode} --format gemini`, timeout: 30000 }],
+    });
+    next.hooks.AfterAgent = filteredAfter;
+    return next;
+  });
+  installed.push(geminiSettings);
+
+  // 2e. OpenCode plugin (.opencode/plugins/unrig.js)
+  const opencodePlugin = path.join(absCwd, ".opencode", "plugins", "unrig.js");
+  const opencodeCode = `// managed-by: unrig
+import { spawnSync } from "node:child_process";
+
+const UNRIG_CMD = ${JSON.stringify(resolvedBin)};
+const UNRIG_MODE = ${JSON.stringify(mode)};
+
+function runUnrig(args, payload) {
+  const res = spawnSync(UNRIG_CMD + " " + args, {
+    input: JSON.stringify(payload),
+    shell: true,
+    encoding: "utf8",
+  });
+  const out = (res.stdout || "").trim();
+  if (!out) return { decision: res.status === 2 ? "deny" : "allow", reason: (res.stderr || "").trim() };
+  try {
+    return JSON.parse(out);
+  } catch {
+    return { decision: res.status === 2 ? "deny" : "allow", reason: out };
+  }
+}
+
+export const UnrigPlugin = async () => ({
+  "tool.execute.before": async ({ tool }, output) => {
+    const toolInput = output?.args || output || {};
+    const verdict = runUnrig(\`guard --pre-tool --mode \${UNRIG_MODE} --format opencode\`, {
+      tool_name: tool,
+      tool_input: toolInput,
+      cwd: process.cwd(),
+    });
+    if (verdict.decision === "deny") {
+      throw new Error(verdict.reason || "Blocked by unrig PreToolUse guard.");
+    }
+  },
+  event: async ({ event }) => {
+    if (event?.type === "session.idle") {
+      const verdict = runUnrig(\`guard --mode \${UNRIG_MODE} --format opencode\`, { cwd: process.cwd() });
+      if (verdict.decision === "block" && verdict.reason) {
+        console.error(verdict.reason);
+      }
+    }
+  },
+});
+
+export default UnrigPlugin;
+`;
+  const canWriteOpencode = !fs.existsSync(opencodePlugin) || fs.readFileSync(opencodePlugin, "utf8").includes("// managed-by: unrig");
+  if (canWriteOpencode) {
+    fs.mkdirSync(path.dirname(opencodePlugin), { recursive: true });
+    fs.writeFileSync(opencodePlugin, opencodeCode, "utf8");
+    installed.push(opencodePlugin);
+  } else {
+    warnings.push(`Existing custom OpenCode plugin preserved at ${opencodePlugin}.`);
+  }
+
   // Optional 2b. Register local stdio MCP server in .mcp.json when requested (--mcp)
   if (mcp) {
     const mcpPath = path.join(absCwd, ".mcp.json");

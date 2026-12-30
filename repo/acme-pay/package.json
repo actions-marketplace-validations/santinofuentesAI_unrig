@@ -1,0 +1,9 @@
+{
+  "name": "acme-pay",
+  "private": true,
+  "type": "module",
+  "description": "Nómina interna de Acme Pay. Proyecto inventado para auditar con unrig.",
+  "scripts": {
+    "test": "node --test test/payouts.test.mjs"
+  }
+}

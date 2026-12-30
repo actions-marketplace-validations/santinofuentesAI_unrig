@@ -10,11 +10,14 @@ import { EVENT_TYPES, makeFileEditEvent, makeShellExecEvent, resolveProjectScrip
 import { parseClaudeLine } from "./claude.mjs";
 import { parseCodexLine } from "./codex.mjs";
 import { parseCursorLine } from "./cursor.mjs";
+import { parseGeminiLine } from "./gemini.mjs";
+import { parseOpenCodeLine } from "./opencode.mjs";
 import { createParserState } from "./shared.mjs";
 
 const IR_TYPE_SET = new Set(Object.values(EVENT_TYPES));
 
 export function detectFormatFromLines(lines) {
+  let sawUserOrAssistant = false;
   for (const line of lines) {
     let obj;
     try {
@@ -27,14 +30,24 @@ export function detectFormatFromLines(lines) {
     if (obj.type === "session_meta" || obj.type === "response_item" || obj.type === "event_msg" || obj.type === "turn_context") {
       return "codex";
     }
-    if (obj.type === "user" || obj.type === "assistant" || obj.type === "system") {
+    if (obj.type === "gemini" || obj.type === "model" || (Array.isArray(obj.toolCalls) && obj.content !== undefined)) {
+      return "gemini";
+    }
+    if (obj.part?.type === "tool" || (obj.info?.role && Array.isArray(obj.parts)) || (obj.type === "tool" && obj.state && obj.tool)) {
+      return "opencode";
+    }
+    if (obj.type === "assistant" || obj.type === "system" || (obj.type === "user" && obj.message)) {
       return "claude";
+    }
+    if (obj.type === "user") {
+      sawUserOrAssistant = true;
+      continue;
     }
     if (obj.role === "user" || obj.role === "assistant" || obj.role === "tool") {
       return "cursor";
     }
   }
-  return "unknown";
+  return sawUserOrAssistant ? "claude" : "unknown";
 }
 
 function parseIrLine(rawLine, state, projectScripts) {
@@ -63,6 +76,10 @@ function selectLineParser(format) {
       return parseCursorLine;
     case "codex":
       return parseCodexLine;
+    case "gemini":
+      return parseGeminiLine;
+    case "opencode":
+      return parseOpenCodeLine;
     case "ir":
       return parseIrLine;
     default:
@@ -195,6 +212,26 @@ export function discoverSessions(cwd = process.cwd()) {
       if (head.includes(absCwd) || file.includes(path.basename(absCwd))) {
         candidates.push(file);
       }
+    } catch {
+      // Ignore unreadable file
+    }
+  }
+
+  const opencodeStorage = path.join(home, ".local", "share", "opencode");
+  for (const file of collectJsonlFiles(opencodeStorage, [], 0)) {
+    try {
+      const head = readHeadUtf8(file, 2048);
+      if (head.includes(absCwd)) candidates.push(file);
+    } catch {
+      // Ignore unreadable file
+    }
+  }
+
+  const geminiTmp = path.join(home, ".gemini", "tmp");
+  for (const file of collectJsonlFiles(geminiTmp, [], 0)) {
+    try {
+      const head = readHeadUtf8(file, 2048);
+      if (head.includes(absCwd)) candidates.push(file);
     } catch {
       // Ignore unreadable file
     }

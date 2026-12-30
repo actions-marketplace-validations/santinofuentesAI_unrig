@@ -27,11 +27,15 @@ runs:
   steps:
     - name: Run unrig CI gate
       shell: bash
+      env:
+        INPUT_BASE: ${{ inputs.base }}
+        INPUT_RECEIPT: ${{ inputs.receipt }}
+        INPUT_STRICT: ${{ inputs.strict }}
       run: |
         ARGS=(ci)
-        if [ -n "${{ inputs.base }}" ]; then ARGS+=(--base "${{ inputs.base }}"); fi
-        if [ -n "${{ inputs.receipt }}" ]; then ARGS+=(--receipt "${{ inputs.receipt }}"); fi
-        if [ "${{ inputs.strict }}" = "true" ]; then ARGS+=(--strict); fi
+        if [ -n "$INPUT_BASE" ]; then ARGS+=(--base "$INPUT_BASE"); fi
+        if [ -n "$INPUT_RECEIPT" ]; then ARGS+=(--receipt "$INPUT_RECEIPT"); fi
+        if [ "$INPUT_STRICT" = "true" ]; then ARGS+=(--strict); fi
         node "${{ github.action_path }}/bin/unrig.mjs" "${ARGS[@]}" --markdown >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
         node "${{ github.action_path }}/bin/unrig.mjs" "${ARGS[@]}"
 

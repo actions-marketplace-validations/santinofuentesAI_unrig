@@ -17,7 +17,7 @@ import { diffAgainstLastRun, loadLastRun, saveLastRun } from "../gate/history.mj
 import { installHooks, runHookFromStdin, runPreCompactFromStdin, runPreToolFromStdin, runReinjectFromStdin } from "../gate/hooks.mjs";
 import { renderHtmlReport } from "../gate/html-report.mjs";
 import { formatPreToolOutput } from "../gate/pretool.mjs";
-import { generateReceipt, verifyReceipt } from "../gate/receipt.mjs";
+import { appendReceiptChain, generateReceipt, verifyReceipt, verifyReceiptChain } from "../gate/receipt.mjs";
 import { scanWorkspaceSecurity } from "../gate/scan.mjs";
 import { loadProjectRules } from "../ir/rules-loader.mjs";
 import { OPEN_SOURCE_JUDGE_ALTERNATIVES, evaluateTypedJudge } from "../judge/typed-judge.mjs";
@@ -44,7 +44,8 @@ Usage:
   unrig receipt --verify <FILE>                   Verify a Zero-Leak Integrity Receipt JSON
   unrig bench [--json]                            Run benchmark + precision gate + 15MB latency test
   unrig init [--mode observe|warn|enforce] [--mcp] Install Claude/Cursor/git hooks (and optional .mcp.json)
-  unrig doctor                                    Check Node version, git, hooks, and local sessions`);
+  unrig doctor                                    Check Node version, git, hooks, and the next command to run
+  unrig --version                                 Print the installed version`);
 }
 
 function parseFlags(argv) {
@@ -305,6 +306,13 @@ function runReceiptCmd(flags) {
     return check.valid ? 0 : 2;
   }
 
+  if (flags["verify-chain"]) {
+    const ledgerPath = path.resolve(typeof flags["verify-chain"] === "string" ? flags["verify-chain"] : (typeof flags.ledger === "string" ? flags.ledger : ".unrig/ledger.jsonl"));
+    const check = verifyReceiptChain(ledgerPath);
+    console.log(JSON.stringify(check, null, 2));
+    return check.valid ? 0 : 2;
+  }
+
   const cwd = process.cwd();
   let sessionPath = typeof flags.session === "string" ? path.resolve(flags.session) : "";
   if (!sessionPath) {
@@ -319,7 +327,12 @@ function runReceiptCmd(flags) {
 
   const loaded = loadSessionIncremental({ filePath: sessionPath, cwd, useCache: true });
   const analysis = analyzeEvents(loaded.events);
-  const receipt = generateReceipt({ cwd, analysis, events: loaded.events });
+  const receipt = flags.chain
+    ? appendReceiptChain({
+        ledgerPath: path.resolve(typeof flags.ledger === "string" ? flags.ledger : ".unrig/ledger.jsonl"),
+        receiptArgs: { cwd, analysis, events: loaded.events },
+      })
+    : generateReceipt({ cwd, analysis, events: loaded.events });
   const out = JSON.stringify(receipt, null, 2) + "\n";
 
   if (typeof flags.out === "string") {
@@ -508,7 +521,25 @@ function runDoctor() {
     gitPreCommitInstalled: fs.existsSync(path.join(cwd, ".git", "hooks", "pre-commit")),
     wrappedLogExists: fs.existsSync(path.join(cwd, ".unrig", "wrapped.jsonl")),
   };
+  const next = [];
+  if (!report.gitPreCommitInstalled && !report.coreHooksPath) {
+    next.push("Install the local gate before the next commit: unrig init --mode warn");
+  }
+  if (!report.preToolInstalled) {
+    next.push("Block destructive shell and .env writes before they run: unrig init --mode warn");
+  }
+  if (report.postureVerdict !== "clean") {
+    next.push("Read the posture findings and fix them: unrig scan");
+  }
+  if (report.verifiableRules === 0) {
+    next.push("Add one verifiable line to AGENTS.md, for example: Never edit `infra/prod.tf`.");
+  }
+  report.next = next;
   console.log(JSON.stringify(report, null, 2));
+  if (next.length > 0) {
+    console.error("unrig doctor — do this next:");
+    for (const step of next) console.error(`  - ${step}`);
+  }
   return 0;
 }
 
@@ -582,6 +613,12 @@ export async function runCliAsync(argv) {
 export function runCli(argv) {
   const { positional, flags, rest } = parseFlags(argv);
   const cmd = positional[0];
+
+  if (flags.version || cmd === "version") {
+    const pkg = JSON.parse(fs.readFileSync(path.join(PKG_ROOT, "package.json"), "utf8"));
+    console.log(pkg.version);
+    return 0;
+  }
 
   if (!cmd || flags.help || cmd === "help" || cmd === "--help" || cmd === "-h") {
     printHelp();

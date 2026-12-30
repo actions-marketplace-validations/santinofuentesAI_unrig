@@ -15,6 +15,8 @@ const FORBIDDEN_PATH_LINE_RE = /\b(?:never|don['’]?t|do\s+not|nunca|no)\s+(?:e
 const PREFERRED_CMD_LINE_RE = /\b(?:use|usar|prefer|preferir)\s+`([^`]+)`\s+(?:instead\s+of|rather\s+than|en\s+vez\s+de|en\s+lugar\s+de)\s+`([^`]+)`/i;
 const FORBIDDEN_CMD_LINE_RE = /\b(?:never|don['’]?t|do\s+not|nunca|no)\s+(?:run|execute|use|corras|ejecutes|uses)\s+`([^`]+)`/i;
 const REQUIRED_SEQ_LINE_RE = /\b(?:after\s+editing[^,.:;\n]*|tras\s+editar[^,.:;\n]*|despu[eé]s\s+de\s+editar[^,.:;\n]*)[,:]?\s+(?:always\s+)?(?:run|execute|corre|corr[eé]|ejecuta)\s+`([^`]+)`/i;
+const REPRO_BEFORE_EDIT_RE = /\b(?:reproduce(?:\s+the\s+bug|\s+the\s+issue|\s+el\s+bug|\s+el\s+error|\s+el\s+problema)?|run\s+(?:a\s+|the\s+)?failing\s+test|corre\s+(?:un\s+|el\s+)?test\s+que\s+falle)\s+(?:before|antes\s+de)\s+(?:editing|modifying|changing|patching|fixing|editar|modificar|cambiar|parchear)\b/i;
+const RUN_BEFORE_CMD_RE = /\b(?:always\s+)?(?:run|execute|corre|corr[eé]|ejecuta)\s+`([^`]+)`\s+(?:before|antes\s+de)\s+`([^`]+)`/i;
 
 function readRuleFileAtTime(cwd, relPath, beforeIso) {
   if (beforeIso) {
@@ -93,6 +95,29 @@ export function parseVerifiableRules(text, source = "AGENTS.md") {
         kind: "required_sequence",
         source: loc,
         command: reqSeq[1].trim(),
+        raw: line,
+      });
+      return;
+    }
+
+    const runBefore = line.match(RUN_BEFORE_CMD_RE);
+    if (runBefore) {
+      rules.push({
+        id: `run_before_command:${loc}`,
+        kind: "run_before_command",
+        source: loc,
+        before: runBefore[1].trim(),
+        after: runBefore[2].trim(),
+        raw: line,
+      });
+      return;
+    }
+
+    if (REPRO_BEFORE_EDIT_RE.test(line)) {
+      rules.push({
+        id: `reproduce_before_edit:${loc}`,
+        kind: "reproduce_before_edit",
+        source: loc,
         raw: line,
       });
     }

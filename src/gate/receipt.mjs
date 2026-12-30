@@ -5,6 +5,8 @@
 
 import { spawnSync } from "node:child_process";
 import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
 import { EVENT_TYPES } from "../ir/schema.mjs";
 
 const FORBIDDEN_LEAK_KEYS = new Set([
@@ -38,7 +40,7 @@ function getGitMeta(cwd) {
 }
 
 function canonicalPayload(body) {
-  return JSON.stringify({
+  const base = {
     schemaVersion: body.schemaVersion,
     generatedAt: body.generatedAt,
     commit: body.commit,
@@ -49,10 +51,14 @@ function canonicalPayload(body) {
     scopeComplete: body.scopeComplete,
     findingCodes: [...body.findingCodes].sort(),
     verificationHashes: [...body.verificationHashes].sort(),
-  });
+  };
+  if (typeof body.prevReceiptHash === "string" && body.prevReceiptHash.length > 0) {
+    base.prevReceiptHash = body.prevReceiptHash;
+  }
+  return JSON.stringify(base);
 }
 
-export function generateReceipt({ cwd = process.cwd(), analysis, events = [], commitHash = null, dirty = null }) {
+export function generateReceipt({ cwd = process.cwd(), analysis, events = [], commitHash = null, dirty = null, prevReceiptHash = null }) {
   const gitMeta = (commitHash !== null && dirty !== null) ? { commit: commitHash, dirty } : getGitMeta(cwd);
 
   let lastCodeEditIdx = -1;
@@ -82,6 +88,7 @@ export function generateReceipt({ cwd = process.cwd(), analysis, events = [], co
     scopeComplete: Boolean(analysis.stats.scopeComplete),
     findingCodes: [...new Set(analysis.stats.findingCodes || [])].sort(),
     verificationHashes: verificationHashes.sort(),
+    ...(typeof prevReceiptHash === "string" && prevReceiptHash.length > 0 ? { prevReceiptHash } : {}),
   };
 
   return {
@@ -122,4 +129,56 @@ export function verifyReceipt(receiptObj) {
   }
 
   return { valid: true, reason: "verified" };
+}
+
+/**
+ * Append-only hash-chained receipt ledger (Truthgate, arXiv:2611.23335).
+ * Each entry links `prevReceiptHash` to the prior line's `receiptHash`, making
+ * silent truncation, deletion, or mid-history edits detectable.
+ */
+export function appendReceiptChain({ ledgerPath, receiptArgs }) {
+  fs.mkdirSync(path.dirname(ledgerPath), { recursive: true });
+  let prevReceiptHash = "GENESIS";
+  if (fs.existsSync(ledgerPath)) {
+    const raw = fs.readFileSync(ledgerPath, "utf8").trim();
+    if (raw) {
+      const lines = raw.split(/\r?\n/);
+      const last = JSON.parse(lines.at(-1));
+      if (typeof last?.receiptHash === "string" && last.receiptHash.length > 0) {
+        prevReceiptHash = last.receiptHash;
+      }
+    }
+  }
+  const receipt = generateReceipt({ ...receiptArgs, prevReceiptHash });
+  fs.appendFileSync(ledgerPath, `${JSON.stringify(receipt)}\n`, "utf8");
+  return receipt;
+}
+
+export function verifyReceiptChain(ledgerPath) {
+  if (!ledgerPath || !fs.existsSync(ledgerPath)) {
+    return { valid: false, count: 0, reason: "ledger_missing" };
+  }
+  const raw = fs.readFileSync(ledgerPath, "utf8").trim();
+  if (!raw) {
+    return { valid: false, count: 0, reason: "ledger_empty" };
+  }
+  const lines = raw.split(/\r?\n/);
+  let expectedPrev = "GENESIS";
+  for (let i = 0; i < lines.length; i += 1) {
+    let entry;
+    try {
+      entry = JSON.parse(lines[i]);
+    } catch {
+      return { valid: false, count: i, brokenAt: i, reason: "invalid_json_line" };
+    }
+    const single = verifyReceipt(entry);
+    if (!single.valid) {
+      return { valid: false, count: i, brokenAt: i, reason: single.reason };
+    }
+    if (entry.prevReceiptHash !== expectedPrev) {
+      return { valid: false, count: i, brokenAt: i, reason: "chain_link_mismatch" };
+    }
+    expectedPrev = entry.receiptHash;
+  }
+  return { valid: true, count: lines.length, headHash: expectedPrev, reason: "chain_verified" };
 }

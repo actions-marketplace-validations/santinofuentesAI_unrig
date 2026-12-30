@@ -9,7 +9,9 @@
     "src/",
     "benchmark/",
     "examples/",
+    "repo/",
     "README.md",
+    "SECURITY.md",
     "LICENSE"
   ],
   "bin": {

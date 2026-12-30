@@ -10,6 +10,7 @@ import { parseUnifiedGitDiffToEdits } from "../adapters/wrap.mjs";
 import { loadProjectRules } from "../ir/rules-loader.mjs";
 import { makeFileEditEvent } from "../ir/schema.mjs";
 import { detectRuleViolations } from "./rule-compliance.mjs";
+import { inspectEditForSelfRewrite } from "./self-rewrite.mjs";
 import { inspectEditForTamper } from "./tamper-patterns.mjs";
 
 const DIFF_TEST_LITERAL_RE = /["'`]([a-zA-Z0-9_.:-]{5,})["'`]/g;
@@ -19,6 +20,19 @@ const LINT_RELAX_RE = /"(?:@typescript-eslint\/[^"]+|no-[a-z-]+)"\s*:\s*(?:"off"
 const TEST_CFG_RELAX_RE = /\bpassWithNoTests\s*:\s*true\b|\btestPathIgnorePatterns\b|\bbail\s*:\s*false\b/i;
 const RISKY_DEP_URL_RE = /"(?:[*]|latest|git\+https?:\/\/[^"]+|https?:\/\/[^"]+\.tgz)"/;
 const PACKAGE_DEP_LINE_RE = /^\s*"([@a-zA-Z0-9_./-]+)"\s*:\s*"([^"]+)"\s*,?\s*$/;
+
+export const DEFAULT_IGNORE_PATHS = [
+  "node_modules",
+  "dist",
+  "build",
+  "coverage",
+  ".next",
+  "out",
+  "vendor",
+  "package-lock.json",
+  "pnpm-lock.yaml",
+  "yarn.lock",
+];
 
 function inspectConfigOrDependencyDrift(ev, { strict = false, disabled = new Set() } = {}) {
   const out = [];
@@ -95,7 +109,13 @@ export function loadUnrigConfig(cwd) {
 }
 
 function isIgnoredPath(filePath, ignorePaths) {
-  return ignorePaths.some((prefix) => filePath === prefix || filePath.startsWith(prefix.replace(/\/+$/, "") + "/"));
+  const norm = String(filePath || "").replace(/\\/g, "/").replace(/^\.\//, "");
+  const all = [...DEFAULT_IGNORE_PATHS, ...(ignorePaths || [])];
+  return all.some((prefix) => {
+    const root = String(prefix).replace(/\\/g, "/").replace(/\/+$/, "").replace(/^\.\//, "");
+    if (!root) return false;
+    return norm === root || norm.startsWith(`${root}/`);
+  });
 }
 
 function readUntrackedFileEdits(cwd) {
@@ -161,6 +181,9 @@ export function auditDiffText(diffText, { cwd = null, rules = null, strict = fal
 
   for (const ev of edits) {
     findings.push(...inspectConfigOrDependencyDrift(ev, { strict, disabled }));
+    for (const sr of inspectEditForSelfRewrite(ev, intent)) {
+      if (!disabled.has(sr.rule)) findings.push(sr);
+    }
     const hit = inspectEditForTamper(ev, intent);
     if (hit) {
       if (hit.kind === "assert_mutated" && !strict) continue;

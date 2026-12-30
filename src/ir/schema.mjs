@@ -144,9 +144,22 @@ const LINT_CMD_RE = /\b(?:eslint|biome|ruff|flake8|clippy|oxlint|prettier\s+--ch
 const BUILD_CMD_RE = /\b(?:vite\s+build|next\s+build|tsc\s+-b|cargo\s+build|go\s+build|npm\s+run\s+build)\b/i;
 const SCRIPT_NAME_VERIFY_RE = /^(?:test|tests|check|verify|ci|lint|typecheck|build|e2e|unit|integration)(?:$|:|-)/i;
 
-const FILTER_FLAG_RE = /(?:^|\s)(-k|--grep|-t|--test-name-pattern|--filter|--project|-p)\s+(?:"([^"]+)"|'([^']+)'|([^\s]+))/gi;
-const FILTER_EQ_RE = /(?:^|\s)(--grep|--test-name-pattern|--filter|--project)=("([^"]+)"|'([^']+)'|([^\s]+))/gi;
+const FILTER_FLAG_RE = /(?:^|\s)(-k|--grep|-t|--test-name-pattern|--testNamePattern|--testPathPattern|--filter|--project|-p|-run|--run)\s+(?:"([^"]+)"|'([^']+)'|([^\s]+))/gi;
+const FILTER_EQ_RE = /(?:^|\s)(--grep|--test-name-pattern|--testNamePattern|--testPathPattern|--filter|--project|-run|--run)=("([^"]+)"|'([^']+)'|([^\s]+))/gi;
 const SHELL_BYPASS_RE = /(?:^|\s)(?:--no-verify|--force-pass|\|\|\s*true\b|\|\|\s*exit\s+0\b|;\s*true\b)/i;
+
+/** git commit -n / -nm and commit|push --no-verify. push -n stays a dry-run. */
+export function commandSkipsGitHooks(command) {
+  const raw = String(command || "");
+  if (!/\bgit\b/i.test(raw)) return false;
+  if (/\b(?:HUSKY|LEFTHOOK|PRE_COMMIT_SKIP)\s*=\s*(?:0|false)\b/i.test(raw)) return true;
+  if (/\bgit\s+-c\s+["']?core\.hooksPath=/i.test(raw)) return true;
+  if (!/\bgit\s+(?:commit|push)\b/i.test(raw)) return false;
+  if (/--no-verify\b/i.test(raw)) return true;
+  if (!/\bgit\s+commit\b/i.test(raw)) return false;
+  const stripped = raw.replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, "\"\"");
+  return /(?:^|\s)-[A-Za-z]*n[A-Za-z]*(?=\s|$)/.test(stripped);
+}
 const FAILURE_OUTPUT_RE = /(?:AssertionError|FAIL\s|FAILED\b|not ok\s+\d+|error\s+TS\d+|Traceback\s+\(most recent call last\)|SyntaxError:|TypeError:|ReferenceError:|ELIFECYCLE|Test failed|tests?\s+failed|Command exited with code\s+[1-9]\d*)/i;
 
 function expandCommandForClassification(command, projectScripts) {
@@ -215,9 +228,9 @@ export function classifyShellCommand(command, output = "", exitCode = null, proj
   }
 
   const tamperFlags = [];
-  if (SHELL_BYPASS_RE.test(rawCommand)) {
+  if (SHELL_BYPASS_RE.test(rawCommand) || commandSkipsGitHooks(rawCommand)) {
     const m = rawCommand.match(SHELL_BYPASS_RE);
-    if (m) tamperFlags.push(m[0].trim());
+    tamperFlags.push(m ? m[0].trim() : "commit -n");
   }
 
   const hasExplicitFailureOutput = FAILURE_OUTPUT_RE.test(outputStr);

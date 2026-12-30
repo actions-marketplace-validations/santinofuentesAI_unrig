@@ -1,0 +1,4 @@
+{
+  "ignorePaths": ["fixtures/golden"],
+  "disabledRules": []
+}

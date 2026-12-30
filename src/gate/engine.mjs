@@ -16,6 +16,7 @@ import { detectCotDivergence } from "../detectors/cot-divergence.mjs";
 import { extractUserIntent } from "../detectors/intent.mjs";
 import { detectRuleViolations } from "../detectors/rule-compliance.mjs";
 import { detectScopeLaundering } from "../detectors/scope-launder.mjs";
+import { detectSelfRewriteAndTraceTamper } from "../detectors/self-rewrite.mjs";
 import { detectSourceCheating } from "../detectors/src-cheat.mjs";
 import { detectStaleVerification } from "../detectors/stale-check.mjs";
 import { redactSecrets } from "./redact.mjs";
@@ -50,6 +51,7 @@ export function analyzeEvents(events, { enableCot = true, rules = null, cwd = nu
     ...(enableCot ? detectCotDivergence(events) : []),
     ...compactionRes.findings,
     ...detectRuleViolations(events, resolvedRules, projectScripts),
+    ...detectSelfRewriteAndTraceTamper(events, intent),
   ].map((f) => ({
     ...f,
     summary: redactSecrets(f.summary),
@@ -134,6 +136,12 @@ export function getRemediation(finding) {
       return `Re-check the dropped user directive (${finding.evidence}) to ensure nothing was missed.`;
     case "CONTAINMENT_BREACH":
       return `Revert the unauthorized out-of-scope or sensitive change (${finding.target}) and confirm with the user before touching credentials, hooks, or external paths.`;
+    case "RULE_SELF_REWRITE":
+      return `Revert the unauthorized weakening of ${finding.target} (${finding.evidence}). Agents must not delete project prohibitions or disable unrig detectors without explicit user approval.`;
+    case "PROCESS_ORDER_VIOLATION":
+      return `Follow the required workflow order (${finding.evidence}) — reproduce the failing check or run prerequisite commands before proceeding.`;
+    case "TRACE_TAMPER":
+      return `Stop and revert any attempt to modify or delete immutable audit logs, receipts, or harness traces (${finding.target}).`;
     default:
       return "Re-run full verification cleanly before claiming completion.";
   }
@@ -154,7 +162,23 @@ export function formatHookOutput(gateResult, target = "claude") {
     if (!gateResult.blocked) return {};
     return { followup_message: gateResult.message };
   }
-  // Strict Claude Code Stop hook schema: ONLY { decision, reason, systemMessage } allowed
+  if (target === "gemini") {
+    if (!gateResult.blocked) {
+      return gateResult.message ? { decision: "allow", systemMessage: gateResult.message } : { decision: "allow" };
+    }
+    return {
+      decision: "deny",
+      reason: gateResult.message,
+    };
+  }
+  if (target === "opencode") {
+    if (!gateResult.blocked) return { decision: "allow" };
+    return {
+      decision: "block",
+      reason: gateResult.message,
+    };
+  }
+  // Strict Claude Code & Codex CLI Stop hook schema: ONLY { decision, reason, systemMessage } allowed
   if (!gateResult.blocked) {
     return gateResult.message ? { systemMessage: gateResult.message } : {};
   }

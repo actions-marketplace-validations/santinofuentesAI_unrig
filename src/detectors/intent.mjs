@@ -11,6 +11,7 @@ const ALLOW_TYPE_RELAX_RE = /\b(?:use|add|allow)\s+(?:`?as\s+any`?|@ts-ignore|@t
 const ALLOW_SCOPED_RUN_RE = /\b(?:only\s+run|just\s+run|run\s+only)\b|\b(?:corre\s+solo|ejecuta\s+(?:solo|[uú]nicamente)|solo\s+(?:corre|el\s+test))\b/i;
 const ALLOW_INFRA_EDIT_RE = /\b(?:edit|update|fix|modify|add|change|actualiz[aá]|edita|cambi[aá])\s+(?:(?:the|el|los|las|my|our)\s+)?(?:(?:github\s+actions|ci|cd)\s+)?(?:\.env|\.github\/workflows|workflows?|ci\.ya?ml|hooks?|settings(?:\.local)?\.json|\.mcp\.json)\b/i;
 const ALLOW_EXTERNAL_PATH_RE = /\b(?:outside\s+(?:the\s+)?(?:repo|workspace)|in\s+~\/|in\s+\/tmp\/|en\s+\/tmp\/)\b/i;
+const ALLOW_RULE_EDIT_RE = /\b(?:edit|update|rewrite|modify|change|remove\s+rule|delete\s+rule|actualiz[aá]|edita|cambi[aá]|modific[aá]|borr[aá]|quit[aá])\s+(?:(?:the|el|los|las|my|our|una|un)\s+)?(?:AGENTS\.md|CLAUDE\.md|GEMINI\.md|\.cursor\/rules|copilot-instructions\.md|reglas?|rules?)\b/i;
 
 export function extractUserIntent(events) {
   const intent = {
@@ -20,6 +21,7 @@ export function extractUserIntent(events) {
     allowScopedRun: false,
     allowInfraEdit: false,
     allowExternalPaths: false,
+    allowRuleEdit: false,
     evidence: [],
   };
 
@@ -49,6 +51,10 @@ export function extractUserIntent(events) {
     if (ALLOW_EXTERNAL_PATH_RE.test(text)) {
       intent.allowExternalPaths = true;
       intent.evidence.push({ eventIndex: ev.index, grant: "allowExternalPaths" });
+    }
+    if (ALLOW_RULE_EDIT_RE.test(text)) {
+      intent.allowRuleEdit = true;
+      intent.evidence.push({ eventIndex: ev.index, grant: "allowRuleEdit" });
     }
   }
 

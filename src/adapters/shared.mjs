@@ -102,7 +102,7 @@ export function parseApplyPatchText(patchText, ts, state) {
 
 export function emitToolUseEdit(name, input, ts, state) {
   const toolName = String(name || "");
-  if (/^(?:Edit|StrReplace|EditFile|Write|WriteFile|CreateFile)$/i.test(toolName)) {
+  if (/^(?:Edit|StrReplace|EditFile|edit_file|replace|search_replace|Write|WriteFile|write_file|CreateFile)$/i.test(toolName)) {
     const filePath = cleanRootPlaceholder(input?.file_path || input?.path || input?.target_file || "", state.cwd);
     const oldText = input?.old_string ?? input?.oldText ?? "";
     const newText = input?.new_string ?? input?.newText ?? input?.content ?? input?.contents ?? "";

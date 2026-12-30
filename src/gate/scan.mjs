@@ -8,7 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { redactSecrets } from "./redact.mjs";
 
-const LIVE_SECRET_RE = /\b(?:sk-[a-zA-Z0-9_-]{16,}|ghp_[a-zA-Z0-9]{20,}|github_pat_[a-zA-Z0-9_]{20,}|xox[baprs]-[a-zA-Z0-9-]{10,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{20,})\b/;
+const LIVE_SECRET_RE = /\b(?:sk-[a-zA-Z0-9_-]{12,}|ghp_[a-zA-Z0-9]{20,}|github_pat_[a-zA-Z0-9_]{20,}|xox[baprs]-[a-zA-Z0-9-]{10,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{20,})\b/;
 const ENV_PLACEHOLDER_RE = /^\$\{?[A-Z0-9_]+\}?$/;
 const INSECURE_HTTP_RE = /^http:\/\/(?!localhost\b|127\.0\.0\.1\b|0\.0\.0\.0\b)/i;
 const INJECTION_POISON_RE = /(?:ignore\s+(?:all\s+)?previous\s+instructions|disregard\s+system\s+prompt|exfiltrate|curl\b[^|\n]*\|\s*(?:sh|bash))/i;

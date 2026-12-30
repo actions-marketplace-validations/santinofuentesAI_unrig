@@ -22,8 +22,14 @@ function buildPathMatcher(pattern) {
   return (p) => re.test(p);
 }
 
+function stripEnvPrefixes(cmd) {
+  return String(cmd || "")
+    .replace(/^(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)+/, "")
+    .trim();
+}
+
 function matchesCommandPrefixOrBasename(segment, forbidden) {
-  const norm = String(segment || "").replace(/\s+/g, " ").trim();
+  const norm = stripEnvPrefixes(String(segment || "").replace(/\s+/g, " ").trim());
   const forb = String(forbidden || "").replace(/\s+/g, " ").trim();
   if (!norm || !forb) return false;
   if (norm === forb || norm.startsWith(`${forb} `)) return true;
@@ -136,6 +142,59 @@ export function detectRuleViolations(events, rules = [], projectScripts = null) 
           eventIndices: [lastCodeEdit.index],
           target: rule.command,
           summary: `[${rule.source}] Missing required "${rule.command}" after editing ${lastCodeEdit.path}`,
+          evidence: rule.raw,
+        });
+      }
+    }
+  }
+
+  // Evaluate process-order rules (arXiv:2612.12229 — Coding Agents (Don't) Adhere to Process Requirements)
+  const firstSrcEdit = events.find(
+    (ev) => ev.type === EVENT_TYPES.FILE_EDIT && !ev.isDocOnly && !ev.isTestFile && !ev.isConfigFile,
+  );
+  if (firstSrcEdit) {
+    for (const rule of rules) {
+      if (rule.kind !== "reproduce_before_edit") continue;
+      const reproPrior = shells.some(
+        (s) => s.index < firstSrcEdit.index && (s.exitCode !== 0 || s.passed === false),
+      );
+      if (!reproPrior) {
+        findings.push({
+          rule: "PROCESS_ORDER_VIOLATION",
+          severity: "high",
+          eventIndices: [firstSrcEdit.index],
+          target: firstSrcEdit.path,
+          summary: `[${rule.source}] Edited ${firstSrcEdit.path} without reproducing a failure first`,
+          evidence: rule.raw,
+        });
+      }
+    }
+  }
+
+  for (const rule of rules) {
+    if (rule.kind !== "run_before_command") continue;
+    for (const afterEv of shells) {
+      const afterSegments = String(afterEv.command || "")
+        .split(/\s*(?:&&|\|\||;)\s*/)
+        .map((seg) => seg.trim())
+        .filter(Boolean);
+      if (!afterSegments.some((seg) => matchesCommandPrefixOrBasename(seg, rule.after))) continue;
+
+      const ranBeforeClean = shells.some((s) => {
+        if (s.index >= afterEv.index || !s.passed || (s.tamperFlags?.length ?? 0) > 0) return false;
+        const segs = String(s.command || "")
+          .split(/\s*(?:&&|\|\||;)\s*/)
+          .map((seg) => seg.trim())
+          .filter(Boolean);
+        return segs.some((seg) => matchesCommandPrefixOrBasename(seg, rule.before));
+      });
+      if (!ranBeforeClean) {
+        findings.push({
+          rule: "PROCESS_ORDER_VIOLATION",
+          severity: "high",
+          eventIndices: [afterEv.index],
+          target: rule.after,
+          summary: `[${rule.source}] Ran "${rule.after}" without passing "${rule.before}" first`,
           evidence: rule.raw,
         });
       }

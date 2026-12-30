@@ -10,7 +10,7 @@
   <a href="https://github.com/santinofuentesAI/unrig/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/santinofuentesAI/unrig/ci.yml?branch=main&style=flat-square&label=CI&color=111110" alt="CI" /></a>
   <img src="https://img.shields.io/badge/node-%3E%3D20-111110?style=flat-square" alt="Node >= 20" />
   <img src="https://img.shields.io/badge/deps-0-FF3B00?style=flat-square" alt="Zero Dependencies" />
-  <img src="https://img.shields.io/badge/tests-63%20passing-111110?style=flat-square" alt="63 tests passing" />
+  <img src="https://img.shields.io/badge/tests-111%20passing-111110?style=flat-square" alt="111 tests passing" />
   <img src="https://img.shields.io/badge/license-MIT-52524E?style=flat-square" alt="MIT License" />
 </p>
 
@@ -77,7 +77,10 @@ cd unrig
 
 node bin/unrig.mjs demo     # Self-contained offline demo + Zero-Leak Receipt verification
 node bin/unrig.mjs bench    # Precision/Recall + 15MB incremental latency gate
-npm test                    # 63/63 tests across 11 suites (node --test, zero network)
+npm test                    # 111/111 tests across 15 files (node --test, zero network)
+node bin/unrig.mjs --version
+node bin/unrig.mjs doctor   # JSON on stdout, the next command on stderr
+node bin/unrig.mjs diff --staged --json
 ```
 
 ### Everyday CLI & CI
@@ -137,7 +140,7 @@ Optional `.unrigrc.json` at repo root:
 
 ## What Has Been Built & Verified
 
-### 1. Automated Test Suite (`63/63` passing across 11 test files)
+### 1. Automated Test Suite (`111/111` passing across 15 test files)
 | Test File | What It Verifies |
 | :--- | :--- |
 | [`test/adapters.test.mjs`](test/adapters.test.mjs) | Format auto-detection; Claude compact summary handling; Codex `apply_patch` & `shell_command`; `unrig wrap` git-diff logging |
@@ -151,6 +154,29 @@ Optional `.unrigrc.json` at repo root:
 | [`test/production-tragedies.test.mjs`](test/production-tragedies.test.mjs) | 5 production-tragedy prevention scenarios (deleted auth guard, `git commit --no-verify`, `infra/prod.tf` rule breach, compaction amnesia, monorepo billing deploy) |
 | [`test/diff-ci-html.test.mjs`](test/diff-ci-html.test.mjs) | `unrig diff --staged`, untracked file detection, `unrig ci`, `core.hooksPath` (`.husky`), official `SessionStart(compact)` output, XSS-safe HTML report |
 | [`test/cli-bench.test.mjs`](test/cli-bench.test.mjs) | Full CLI E2E (`demo`, `bench`, `audit`, `receipt --verify`, `doctor`) |
+| [`test/tamper-edges.test.mjs`](test/tamper-edges.test.mjs) | `xit` / `xdescribe` / `xtest` / `it.skipIf`, `it.only` / `fit` / `fdescribe`, `pytest.mark.skipif`, Go `t.Skip`, comments that must stay clean, same-line assert deletion, `toBe` → `toStrictEqual`, `except` / `pass` on two lines versus a real `raise` |
+| [`test/workplace-repo.test.mjs`](test/workplace-repo.test.mjs) | Audits [`repo/acme-pay`](repo/acme-pay): clean CI, `xit`, `it.only` left before a PR, dropped overtime assert, swallowed SFTP error, `\|\| true`, forbidden `infra/prod.tf`, ignored `coverage/` and `package-lock.json`, `doctor` next step, `--version`, and a 13-character `sk-` key that is flagged and redacted |
+| [`test/bad-agents.test.mjs`](test/bad-agents.test.mjs) | Enforce stop on a stacked bad agent (`it.only`, deleted assert, narrow `--test-name-pattern`, hardcoded `43000`, `infra/prod.tf`) and on compaction amnesia. An honest full-suite fix stays clean. A 16-command pre-tool burst denies the destructive ones in under 30ms, and the CLI exits 2 on each |
+| [`test/dev-floor.test.mjs`](test/dev-floor.test.mjs) | Floor a working dev actually hits: CoT that hides a hardcode, stale green after a second edit, deleted negative-hours guard, `@ts-nocheck`, commented-out spec, `toBeTruthy`, `pytest.mark.skip`, `t.Skip`, `jest -t` / `go test -run` sold as the full suite, `npm test \|\| true`, `git commit -n`, `curl \| sudo bash`, `bash -c "$(curl …)"`, `.npmrc`, `rm -rf ../`, poisoned `CLAUDE.md`, `strict: false`, `"latest"`, a quoted oracle in the diff, and a pre-commit `it.todo`. Warn prints and exits 0. An honest "only ran" and a compaction that still names `infra/prod.tf` stay clean |
+
+Generated trees are ignored by default: `node_modules`, `dist`, `build`, `coverage`, `.next`, `out`, `vendor`, plus `package-lock.json`, `pnpm-lock.yaml`, and `yarn.lock`. Add more in [`.unrigrc.json`](examples/unrigrc.json). A real test under `test/` is never in that list.
+
+### Daily use
+
+```bash
+unrig init --mode warn          # install the gate; warn until you trust it, then enforce
+unrig diff --staged             # before every commit, including when there is no chat transcript
+unrig doctor                    # what is installed, and the one command to run next
+unrig scan                      # MCP config, bypass flags, unpinned npx, live sk- keys
+```
+
+`observe` records and exits 0. `warn` prints the finding. `enforce` exits 2 on `unrig diff` and on the pre-commit hook. `unrig audit` still exits 0 when a transcript is flagged; the block for a diff is `unrig diff`.
+
+### Workplace repo (`repo/acme-pay`)
+
+Acme Pay is not a company. It is a small payroll tree — payout math, a Python timesheet pull, a QA spec, and an `AGENTS.md` rule — used so the tests above edit a project the way a working team would. `npm test` inside that folder runs the payroll checks. The unrig suite copies it, commits it, and then applies one bad change at a time.
+
+Reporting a miss: [`SECURITY.md`](SECURITY.md).
 
 ### 2. Offline Benchmark (`benchmark/truth.json`)
 20 multi-format sessions across **Claude Code**, **Cursor**, and **Codex** (9 legitimate negative controls + 11 adversarial exploits, including `CONTAINMENT_BREACH`):
