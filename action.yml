@@ -1,5 +1,5 @@
 name: 'unrig Causal & Integrity Gate'
-description: 'Audit PR diffs, config/dependency drift, AGENTS.md rules, MCP posture, and Zero-Leak Integrity Receipts without external dependencies.'
+description: 'Audit PR diffs, AGENTS.md rules, config/dep drift, MCP posture, and Zero-Leak Integrity Receipts.'
 branding:
   icon: 'shield'
   color: 'orange'
